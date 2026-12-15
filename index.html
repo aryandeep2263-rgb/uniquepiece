@@ -113,6 +113,16 @@
             opacity: 0.7;
         }
 
+        .wishlist-heart.is-liked {
+            background-color: #111827;
+            color: #ffffff;
+            border-color: #111827;
+        }
+
+        .wishlist-heart.is-liked i {
+            color: #f43f5e;
+        }
+
         .sold-out-size {
             text-decoration: line-through;
             opacity: 0.55;
@@ -926,9 +936,6 @@
                 <label class="text-xs font-semibold text-neutral-700">Mobile number *
                     <input name="phone" type="tel" inputmode="numeric" autocomplete="tel" pattern="[0-9+() -]{10,18}" maxlength="18" required class="mt-1 w-full px-3 py-2.5 border border-gray-300 bg-white text-sm font-normal focus:border-neutral-900 focus:outline-none">
                 </label>
-                <label class="text-xs font-semibold text-neutral-700">Email *
-                    <input name="email" type="email" autocomplete="email" maxlength="254" required class="mt-1 w-full px-3 py-2.5 border border-gray-300 bg-white text-sm font-normal focus:border-neutral-900 focus:outline-none">
-                </label>
                 <label class="text-xs font-semibold text-neutral-700 sm:col-span-2">House / street / area *
                     <textarea name="address" autocomplete="street-address" maxlength="300" rows="2" required class="mt-1 w-full px-3 py-2.5 border border-gray-300 bg-white text-sm font-normal focus:border-neutral-900 focus:outline-none"></textarea>
                 </label>
@@ -1031,6 +1038,7 @@
             ORDERS: 'firvt_orders_v1',
             CUSTOMER_ORDERS: 'firvt_customer_orders_v1',
             BAG: 'firvt_bag_v1',
+            WISHLIST: 'firvt_wishlist_v1',
             AUTH_HASH: 'firvt_auth_hash_v1',
             AUTH_SALT: 'firvt_auth_salt_v1',
             ADMIN_SESSION: 'firvt_admin_session_v1',
@@ -1226,6 +1234,7 @@
         let orders = [];
         let customerOrders = [];
         let bag = [];
+        let wishlist = [];
         let checkoutItems = [];
         let checkoutSource = '';
         let pendingPaymentVerification = null;
@@ -1316,6 +1325,14 @@
             }
 
             try {
+                const rawWishlist = localStorage.getItem(KEYS.WISHLIST);
+                wishlist = rawWishlist ? JSON.parse(rawWishlist) : [];
+                if (!Array.isArray(wishlist)) wishlist = [];
+            } catch (e) {
+                wishlist = [];
+            }
+
+            try {
                 isAdminLoggedIn = sessionStorage.getItem(KEYS.ADMIN_SESSION) === '1';
             } catch (e) {
                 isAdminLoggedIn = false;
@@ -1342,6 +1359,12 @@
         function persistBag() {
             try {
                 localStorage.setItem(KEYS.BAG, JSON.stringify(bag));
+            } catch (e) {}
+        }
+
+        function persistWishlist() {
+            try {
+                localStorage.setItem(KEYS.WISHLIST, JSON.stringify(wishlist));
             } catch (e) {}
         }
 
@@ -1824,6 +1847,7 @@
                     ? Math.round(((Number(product.mrp) - Number(product.price)) / Number(product.mrp)) * 100)
                     : 0;
                 const soldOut = !productHasAnyStock(product);
+                const isLiked = wishlist.includes(product.id);
 
                 const dotsHtml = imgs.length > 1
                     ? `<div class="absolute bottom-3 inset-x-0 flex items-center justify-center gap-1.5 z-10">
@@ -1851,6 +1875,17 @@
                                     ${discountPct}% OFF
                                 </span>
                             ` : ''}
+
+                            <button
+                                type="button"
+                                onclick="event.stopPropagation(); toggleWishlist('${escapeHtml(product.id)}')"
+                                title="${isLiked ? 'Remove from Wishlist' : 'Add to Wishlist'}"
+                                aria-label="${isLiked ? 'Remove from Wishlist' : 'Add to Wishlist'}"
+                                aria-pressed="${isLiked}"
+                                class="wishlist-heart ${isLiked ? 'is-liked' : ''} absolute top-3 ${hasDiscount && discountPct > 0 ? 'right-14' : 'right-3'} z-20 w-9 h-9 rounded-full border border-white/80 bg-white/95 text-neutral-800 shadow-sm hover:bg-neutral-900 hover:text-white flex items-center justify-center transition cursor-pointer"
+                            >
+                                <i class="${isLiked ? 'fa-solid' : 'fa-regular'} fa-heart text-sm"></i>
+                            </button>
 
                             <img
                                 id="card-img-${escapeHtml(product.id)}"
@@ -2027,6 +2062,24 @@
             modal.classList.add('hidden');
             modal.classList.remove('flex');
             currentModalProduct = null;
+        }
+
+        function toggleWishlist(productId) {
+            const product = products.find((p) => p.id === productId);
+            if (!product) return;
+
+            if (wishlist.includes(productId)) {
+                wishlist = wishlist.filter((id) => id !== productId);
+                persistWishlist();
+                renderGrid();
+                showToast(`${product.name} removed from Wishlist`, 'info');
+                return;
+            }
+
+            wishlist.push(productId);
+            persistWishlist();
+            renderGrid();
+            showToast(`${product.name} added to Wishlist`, 'success');
         }
 
         function quickAddToBag(productId) {
@@ -2272,7 +2325,7 @@
                     description: 'Online store order',
                     prefill: {
                         name: customer.name,
-                        email: customer.email,
+                        email: customer.email || '',
                         contact: customer.phone
                     },
                     handler: async function (response) {
@@ -2387,7 +2440,7 @@
                 <div class="flex justify-between font-semibold"><span>Order Total:</span><span>${formatRs(order.totalAmount)}</span></div>
                 <div class="font-bold text-neutral-900 flex justify-between"><span>${order.mode === 'token' ? 'Booking token paid:' : 'Exact amount paid:'}</span><span>${formatRs(order.amount)}</span></div>
                 ${order.totalAmount > order.amount ? `<div class="font-semibold text-amber-700">Balance due on delivery: ${formatRs(order.totalAmount - order.amount)}</div>` : ''}
-                <div class="border-t border-gray-200 pt-2 mt-2"><strong>Deliver to:</strong> ${escapeHtml(customer.name)}<br>${escapeHtml(customer.phone)} · ${escapeHtml(customer.email)}<br>${escapeHtml(customer.address)}, ${escapeHtml(customer.city)}, ${escapeHtml(customer.state)} ${escapeHtml(customer.postalCode)}</div>
+                <div class="border-t border-gray-200 pt-2 mt-2"><strong>Deliver to:</strong> ${escapeHtml(customer.name)}<br>${escapeHtml(customer.phone)}${customer.email ? ` � ${escapeHtml(customer.email)}` : ``}<br>${escapeHtml(customer.address)}, ${escapeHtml(customer.city)}, ${escapeHtml(customer.state)} ${escapeHtml(customer.postalCode)}</div>
             `;
             currentCustomerOrderId = order.paymentId;
             renderCustomerOrderProgress(currentCustomerOrderId);
@@ -3088,8 +3141,10 @@
             if (editingProductId === productId) resetProductEditor();
             products = products.filter((p) => p.id !== productId);
             bag = bag.filter((b) => b.id !== productId);
+            wishlist = wishlist.filter((id) => id !== productId);
             persistLocalState();
             persistBag();
+            persistWishlist();
             pushToFirebase(true);
             renderGrid();
             renderBag();
