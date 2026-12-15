@@ -223,6 +223,17 @@
                     <span>My Orders</span>
                 </button>
 
+                <button
+                    type="button"
+                    onclick="openWishlistDrawer()"
+                    class="relative p-2.5 rounded-full hover:bg-neutral-100 text-neutral-900 transition flex items-center cursor-pointer"
+                    aria-label="Open Wishlist"
+                    title="Wishlist"
+                >
+                    <i class="fa-regular fa-heart text-base"></i>
+                    <span id="wishlist-badge" class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">0</span>
+                </button>
+
                 <!-- Bag Button -->
                 <button
                     type="button"
@@ -885,6 +896,25 @@
     </div>
 
     <!-- =========================================================
+         DRAWER: WISHLIST
+         ========================================================= -->
+    <div id="wishlist-drawer" class="fixed inset-0 z-50 hidden justify-end bg-black/50 backdrop-blur-xs">
+        <div class="w-full max-w-md h-full bg-white border-l border-gray-200 p-5 sm:p-6 flex flex-col shadow-2xl">
+            <div class="flex items-center justify-between pb-4 border-b border-gray-200">
+                <div>
+                    <h3 class="font-display text-lg font-extrabold uppercase tracking-wider text-neutral-900">Wishlist</h3>
+                    <p class="text-xs text-neutral-500">Your liked products</p>
+                </div>
+                <button type="button" onclick="closeWishlistDrawer()" class="w-8 h-8 rounded-full hover:bg-neutral-100 flex items-center justify-center text-neutral-600 cursor-pointer">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div id="wishlist-items-list" class="flex-1 overflow-y-auto py-4 space-y-3"></div>
+        </div>
+    </div>
+
+    <!-- =========================================================
          DRAWER: SHOPPING BAG & ONLINE CHECKOUT
          ========================================================= -->
     <div id="bag-drawer" class="fixed inset-0 z-50 hidden justify-end bg-black/50 backdrop-blur-xs">
@@ -1258,6 +1288,7 @@
             applyStorefrontSettings();
             renderGrid();
             renderBag();
+            renderWishlist();
 
             if (firebaseDbUrl) {
                 await pullFromFirebase(true);
@@ -2072,6 +2103,7 @@
                 wishlist = wishlist.filter((id) => id !== productId);
                 persistWishlist();
                 renderGrid();
+                renderWishlist();
                 showToast(`${product.name} removed from Wishlist`, 'info');
                 return;
             }
@@ -2079,7 +2111,66 @@
             wishlist.push(productId);
             persistWishlist();
             renderGrid();
+            renderWishlist();
             showToast(`${product.name} added to Wishlist`, 'success');
+        }
+
+        function openWishlistDrawer() {
+            renderWishlist();
+            const drawer = document.getElementById('wishlist-drawer');
+            drawer.classList.remove('hidden');
+            drawer.classList.add('flex');
+        }
+
+        function closeWishlistDrawer() {
+            const drawer = document.getElementById('wishlist-drawer');
+            drawer.classList.add('hidden');
+            drawer.classList.remove('flex');
+        }
+
+        function renderWishlist() {
+            const listEl = document.getElementById('wishlist-items-list');
+            const badgeEl = document.getElementById('wishlist-badge');
+            if (!listEl || !badgeEl) return;
+
+            wishlist = wishlist.filter((productId) => products.some((product) => product.id === productId));
+            badgeEl.textContent = wishlist.length;
+
+            if (!wishlist.length) {
+                listEl.innerHTML = `
+                    <div class="h-full flex flex-col items-center justify-center text-center px-6">
+                        <i class="fa-regular fa-heart text-4xl text-neutral-300 mb-3"></i>
+                        <p class="font-display text-sm font-bold uppercase text-neutral-800">Your Wishlist is Empty</p>
+                        <p class="mt-1 text-xs text-neutral-500">Tap the heart on a product to save it here.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            listEl.innerHTML = wishlist.map((productId) => {
+                const product = products.find((item) => item.id === productId);
+                if (!product) return '';
+                const image = Array.isArray(product.images) && product.images.length
+                    ? product.images[0]
+                    : createFirvtApparelSvg('frostHoodie');
+
+                return `
+                    <div class="flex items-center gap-3 border-b border-gray-100 pb-3">
+                        <button type="button" onclick="openProductModal('${escapeHtml(product.id)}'); closeWishlistDrawer();" class="w-20 h-24 shrink-0 bg-neutral-100 overflow-hidden cursor-pointer">
+                            <img src="${image}" alt="${escapeHtml(product.name)}" class="w-full h-full object-cover">
+                        </button>
+                        <div class="flex-1 min-w-0">
+                            <button type="button" onclick="openProductModal('${escapeHtml(product.id)}'); closeWishlistDrawer();" class="text-left cursor-pointer">
+                                <p class="text-xs sm:text-sm font-bold uppercase leading-snug line-clamp-2">${escapeHtml(product.name)}</p>
+                            </button>
+                            <p class="mt-1 text-sm font-bold ${Number(product.mrp) > Number(product.price) ? 'text-[#d94848]' : 'text-neutral-900'}">${formatRs(product.price)}</p>
+                        </div>
+                        <button type="button" onclick="toggleWishlist('${escapeHtml(product.id)}')" class="w-9 h-9 rounded-full border border-gray-200 text-rose-500 hover:bg-rose-50 flex items-center justify-center shrink-0 cursor-pointer" title="Remove from Wishlist" aria-label="Remove ${escapeHtml(product.name)} from Wishlist">
+                            <i class="fa-solid fa-heart text-sm"></i>
+                        </button>
+                    </div>
+                `;
+            }).join('');
         }
 
         function quickAddToBag(productId) {
@@ -3148,6 +3239,7 @@
             pushToFirebase(true);
             renderGrid();
             renderBag();
+            renderWishlist();
             renderAdminInventory();
             showToast('Product removed.', 'info');
         }
