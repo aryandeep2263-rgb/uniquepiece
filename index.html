@@ -964,7 +964,7 @@
                     <input name="name" autocomplete="name" maxlength="100" required class="mt-1 w-full px-3 py-2.5 border border-gray-300 bg-white text-sm font-normal focus:border-neutral-900 focus:outline-none">
                 </label>
                 <label class="text-xs font-semibold text-neutral-700">Mobile number *
-                    <input name="phone" type="tel" inputmode="numeric" autocomplete="tel" pattern="[0-9+\-\s()]{10,18}" maxlength="18" required class="mt-1 w-full px-3 py-2.5 border border-gray-300 bg-white text-sm font-normal focus:border-neutral-900 focus:outline-none">
+                    <input name="phone" type="tel" inputmode="numeric" autocomplete="tel" pattern="[0-9]{10,18}" maxlength="18" required class="mt-1 w-full px-3 py-2.5 border border-gray-300 bg-white text-sm font-normal focus:border-neutral-900 focus:outline-none">
                 </label>
                 <label class="text-xs font-semibold text-neutral-700 sm:col-span-2">House / street / area *
                     <textarea name="address" autocomplete="street-address" maxlength="300" rows="2" required class="mt-1 w-full px-3 py-2.5 border border-gray-300 bg-white text-sm font-normal focus:border-neutral-900 focus:outline-none"></textarea>
@@ -2360,6 +2360,34 @@
             modal.classList.remove('flex');
         }
 
+        function getRazorpayFunctionUrl(functionName) {
+            const configuredUrl = razorpayConfig.functionsUrl.replace(/\/+$/, '');
+            try {
+                const url = new URL(configuredUrl);
+                if (url.hostname.endsWith('.run.app')) {
+                    const createUrl = /createRazorpayOrder/i.test(url.pathname);
+                    const verifyUrl = /verifyRazorpayPayment/i.test(url.pathname);
+                    if ((functionName === 'createRazorpayOrder' && createUrl) ||
+                        (functionName === 'verifyRazorpayPayment' && verifyUrl)) {
+                        return configuredUrl;
+                    }
+                    if (url.hostname === 'createrazorpayorder-ollhmg56vq-el.a.run.app') {
+                        return functionName === 'createRazorpayOrder'
+                            ? configuredUrl
+                            : 'https://verifyrazorpaypayment-ollhmg56vq-el.a.run.app';
+                    }
+                    if (url.hostname === 'verifyrazorpaypayment-ollhmg56vq-el.a.run.app') {
+                        return functionName === 'verifyRazorpayPayment'
+                            ? configuredUrl
+                            : 'https://createrazorpayorder-ollhmg56vq-el.a.run.app';
+                    }
+                }
+            } catch (error) {
+                return configuredUrl;
+            }
+            return `${configuredUrl}/${functionName}`;
+        }
+
         async function submitCustomerDetails(event) {
             event.preventDefault();
             if (!checkoutItems.length) {
@@ -2394,8 +2422,7 @@
             customer.phone = String(customer.phone).replace(/[^\d+]/g, '');
             button.textContent = 'Preparing secure payment...';
             try {
-                const baseUrl = razorpayConfig.functionsUrl.replace(/\/+$/, '');
-                const createResponse = await fetch(`${baseUrl}/createRazorpayOrder`, {
+                const createResponse = await fetch(getRazorpayFunctionUrl('createRazorpayOrder'), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -2458,9 +2485,8 @@
 
         async function verifyPendingOnlinePayment() {
             if (!pendingPaymentVerification) return;
-            const baseUrl = razorpayConfig.functionsUrl.replace(/\/+$/, '');
             const verification = pendingPaymentVerification;
-            const response = await fetch(`${baseUrl}/verifyRazorpayPayment`, {
+            const response = await fetch(getRazorpayFunctionUrl('verifyRazorpayPayment'), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -3367,8 +3393,8 @@
         function saveGatewayConfig(event) {
             event.preventDefault();
             const functionsUrl = document.getElementById('rzp-functions-url-input').value.trim().replace(/\/+$/, '');
-            if (functionsUrl && !/^https:\/\/[a-z0-9.-]+\.cloudfunctions\.net$/i.test(functionsUrl)) {
-                showToast('Enter your Firebase Functions base URL (https://REGION-PROJECT.cloudfunctions.net).', 'error');
+            if (functionsUrl && !/^https:\/\/[a-z0-9.-]+\.(?:cloudfunctions\.net|run\.app)$/i.test(functionsUrl)) {
+                showToast('Enter a Firebase Functions base URL (https://REGION-PROJECT.cloudfunctions.net) or Cloud Run URL (https://SERVICE-HASH.REGION.run.app).', 'error');
                 return;
             }
             razorpayConfig = {
