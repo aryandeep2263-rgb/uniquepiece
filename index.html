@@ -2502,16 +2502,26 @@
         }
 
         async function completeVerifiedPayment(verifiedOrder, customer) {
+            const paidAt = new Date(verifiedOrder.paidAt);
+            const orderDate = Number.isNaN(paidAt.getTime()) ? new Date().toISOString().slice(0, 10) : paidAt.toISOString().slice(0, 10);
             const orderRecord = {
                 id: verifiedOrder.paymentId,
                 orderId: verifiedOrder.orderId,
                 paymentId: verifiedOrder.paymentId,
                 method: verifiedOrder.mode === 'token' ? 'Online Token' : 'Online Paid',
                 items: verifiedOrder.items.map((item) => `${item.name} [${item.size} x${item.qty}]`).join(', '),
+                lineItems: verifiedOrder.items.map((item) => ({
+                    name: item.name,
+                    size: item.size,
+                    qty: item.qty,
+                    unitPrice: item.unitPrice,
+                    unitShipping: item.unitShipping
+                })),
                 amount: verifiedOrder.amount,
                 totalAmount: verifiedOrder.totalAmount,
                 date: new Date(verifiedOrder.paidAt).toLocaleString('en-IN'),
-                status: { confirmed: true, packed: false, shipped: false, delivered: false },
+                orderDate,
+                status: { confirmed: false, packed: false, shipped: false, delivered: false },
                 expectedDeliveryDate: '',
                 customer: {
                     name: customer.name,
@@ -2568,11 +2578,11 @@
 
         function getOrderStageState(order) {
             return {
+                confirmed: true,
                 packed: false,
                 shipped: false,
                 delivered: false,
-                ...(order && order.status && typeof order.status === 'object' ? order.status : {}),
-                confirmed: true
+                ...(order && order.status && typeof order.status === 'object' ? order.status : {})
             };
         }
 
@@ -2617,6 +2627,7 @@
                 return {
                     ...customerOrder,
                     status: getOrderStageState(storeOrder),
+                    orderDate: storeOrder.orderDate || '',
                     expectedDeliveryDate: storeOrder.expectedDeliveryDate || ''
                 };
             });
@@ -2639,6 +2650,7 @@
                                 <h4 class="text-xs font-extrabold uppercase text-neutral-900">Order ${escapeHtml(order.orderId || order.id)}</h4>
                                 ${order.customer && order.customer.name ? `<p class="text-[11px] text-neutral-500 mt-1">${escapeHtml(order.customer.name)} · ${escapeHtml(order.method || 'Order')}</p>` : ''}
                                 <p class="text-xs text-neutral-600 mt-1">${escapeHtml(order.items)}</p>
+                                ${order.orderDate ? `<p class="text-[10px] text-neutral-500 mt-1">Order date: ${formatExpectedDeliveryDate(order.orderDate)}</p>` : ''}
                                 <p class="text-[10px] text-neutral-400 mt-1">${escapeHtml(order.date)}</p>
                             </div>
                             <div class="text-right">
@@ -3408,6 +3420,36 @@
             showToast('Payment gateway settings saved & synced!', 'success');
         }
 
+        function getOrderWhatsAppUrl(order) {
+            const customer = order && order.customer ? order.customer : {};
+            let phone = String(customer.phone || '').replace(/\D/g, '');
+            if (phone.length === 10) phone = `91${phone}`;
+            if (phone.length < 10 || phone.length > 15) return '';
+
+            const lineItems = Array.isArray(order.lineItems) ? order.lineItems : [];
+            const itemDetails = lineItems.length
+                ? lineItems.map((item) => {
+                    const qty = Math.max(0, Number(item.qty) || 0);
+                    const linePrice = (Number(item.unitPrice) || 0) * qty;
+                    return `- ${item.name} | Size: ${item.size} | Quantity: ${qty} | Price: ${formatRs(linePrice)}`;
+                }).join('\n')
+                : `- ${order.items || 'Order items'}`;
+            const message = [
+                `Namaste ${customer.name || 'Customer'},`,
+                `Your order ${order.orderId || order.id} is confirmed!`,
+                '',
+                'Order details:',
+                itemDetails,
+                `Total price (including shipping): ${formatRs(order.totalAmount || order.amount)}`,
+                order.totalAmount > order.amount
+                    ? `Paid: ${formatRs(order.amount)} | Balance due on delivery: ${formatRs(order.totalAmount - order.amount)}`
+                    : '',
+                'Thank you for shopping with us!'
+            ].filter(Boolean).join('\n');
+
+            return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+        }
+
         function renderAdminOrders() {
             const container = document.getElementById('admin-orders-list');
             document.getElementById('orders-count-badge').textContent = `${orders.length} order(s)`;
@@ -3420,27 +3462,105 @@
             container.innerHTML = orders.map((ord) => {
                 const status = getOrderStageState(ord);
                 const completed = ORDER_STATUS_STEPS.filter((stage) => status[stage.key]).length;
+                const lineItems = Array.isArray(ord.lineItems) ? ord.lineItems : [];
+                const whatsappUrl = status.confirmed ? getOrderWhatsAppUrl(ord) : '';
                 return `
-                    <div class="border border-gray-200 p-3 bg-white flex items-center justify-between gap-3 text-xs">
-                        <div class="min-w-0">
-                            <div class="font-bold text-neutral-900">${escapeHtml(ord.id)} • <span class="text-emerald-700">${escapeHtml(ord.method)}</span></div>
-                            <div class="text-neutral-600 truncate mt-0.5">${escapeHtml(ord.items)}</div>
-                            ${ord.customer ? `<div class="text-[10px] text-neutral-600 mt-1">${escapeHtml(ord.customer.name)} · ${escapeHtml(ord.customer.phone)} · ${escapeHtml([ord.customer.address, ord.customer.city, ord.customer.state, ord.customer.postalCode].filter(Boolean).join(', '))}</div>` : ''}
-                            <div class="text-[10px] text-neutral-400 mt-0.5">${escapeHtml(ord.date)}</div>
-                            <div class="text-[10px] text-neutral-600 mt-1">${completed}/4 steps complete · Expected delivery: ${formatExpectedDeliveryDate(ord.expectedDeliveryDate)}</div>
+                    <article class="border border-gray-200 p-3 bg-white text-xs">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="min-w-0">
+                                <div class="font-bold text-neutral-900">${escapeHtml(ord.id)} • <span class="${status.confirmed ? 'text-emerald-700' : 'text-amber-700'}">${status.confirmed ? 'Confirmed' : 'Awaiting confirmation'}</span></div>
+                                <div class="text-neutral-600 truncate mt-0.5">${escapeHtml(ord.items)}</div>
+                                ${ord.customer ? `<div class="text-[10px] text-neutral-600 mt-1">${escapeHtml(ord.customer.name)} · ${escapeHtml(ord.customer.phone)}</div>` : ''}
+                                <div class="text-[10px] text-neutral-400 mt-0.5">Payment received: ${escapeHtml(ord.date)}</div>
+                                <div class="text-[10px] text-neutral-600 mt-1">${completed}/4 steps complete · Expected delivery: ${formatExpectedDeliveryDate(ord.expectedDeliveryDate)}</div>
+                            </div>
+                            <div class="flex flex-col items-end gap-2 shrink-0">
+                                <span class="font-extrabold text-neutral-900">${formatRs(ord.totalAmount || ord.amount)}</span>
+                                ${ord.totalAmount > ord.amount ? `<span class="text-[10px] text-neutral-500">Paid: ${formatRs(ord.amount)}</span>` : ''}
+                                <button type="button" data-order-details="${escapeHtml(String(ord.id))}" aria-expanded="false" class="text-[10px] font-semibold text-neutral-800 underline cursor-pointer">View details</button>
+                                <button type="button" data-delete-order="${escapeHtml(String(ord.id))}" class="text-[10px] font-semibold text-rose-700 underline cursor-pointer">Delete order</button>
+                            </div>
                         </div>
-                        <div class="flex flex-col items-end gap-2 shrink-0">
-                            <span class="font-extrabold text-neutral-900">${formatRs(ord.totalAmount || ord.amount)}</span>
-                            ${ord.totalAmount > ord.amount ? `<span class="text-[10px] text-neutral-500">Paid: ${formatRs(ord.amount)}</span>` : ''}
-                            <button type="button" data-delete-order="${escapeHtml(String(ord.id))}" class="text-[10px] font-semibold text-rose-700 underline cursor-pointer">Delete order</button>
+                        <div data-order-details-panel="${escapeHtml(String(ord.id))}" class="hidden mt-3 pt-3 border-t border-gray-200 space-y-3">
+                            <div>
+                                <p class="text-[10px] font-bold uppercase tracking-wide text-neutral-500 mb-1">Items · Size · Quantity</p>
+                                ${lineItems.length ? lineItems.map((item) => `
+                                    <div class="flex justify-between gap-3 py-1 text-neutral-700">
+                                        <span>${escapeHtml(item.name)} · Size ${escapeHtml(item.size)} × ${Number(item.qty) || 0}</span>
+                                        <span>${formatRs((Number(item.unitPrice) || 0) * (Number(item.qty) || 0))}</span>
+                                    </div>
+                                `).join('') : `<p class="text-neutral-600">${escapeHtml(ord.items)}</p>`}
+                            </div>
+                            ${ord.customer ? `<div class="text-[10px] text-neutral-700"><strong>Delivery to:</strong> ${escapeHtml(ord.customer.address)}, ${escapeHtml(ord.customer.city)}, ${escapeHtml(ord.customer.state)} ${escapeHtml(ord.customer.postalCode)}</div>` : ''}
+                            <div class="flex flex-wrap items-end gap-2">
+                                <label class="text-[10px] font-semibold text-neutral-700">
+                                    Order date
+                                    <input type="date" data-admin-order-date value="${escapeHtml(ord.orderDate || '')}" class="block mt-1 px-2.5 py-2 border border-gray-300 text-xs">
+                                </label>
+                                <button type="button" data-confirm-order="${escapeHtml(String(ord.id))}" class="px-3 py-2 bg-neutral-900 hover:bg-neutral-800 text-white text-[10px] font-bold uppercase cursor-pointer">
+                                    ${status.confirmed ? 'Save order date' : 'Confirm order'}
+                                </button>
+                                ${whatsappUrl ? `<a href="${escapeHtml(whatsappUrl)}" target="_blank" rel="noopener noreferrer" class="px-3 py-2 border border-gray-300 text-[10px] font-bold uppercase text-neutral-700 hover:bg-neutral-50">Send WhatsApp confirmation</a>` : ''}
+                            </div>
                         </div>
-                    </div>
+                    </article>
                 `;
             }).join('');
 
+            container.querySelectorAll('[data-order-details]').forEach((button) => {
+                button.addEventListener('click', () => {
+                    const article = button.closest('article');
+                    const panel = article && article.querySelector('[data-order-details-panel]');
+                    if (!panel) return;
+                    const expanded = button.getAttribute('aria-expanded') === 'true';
+                    button.setAttribute('aria-expanded', String(!expanded));
+                    button.textContent = expanded ? 'View details' : 'Hide details';
+                    panel.classList.toggle('hidden', expanded);
+                });
+            });
             container.querySelectorAll('[data-delete-order]').forEach((button) => {
                 button.addEventListener('click', () => deleteOrderFromAdmin(button.dataset.deleteOrder));
             });
+            container.querySelectorAll('[data-confirm-order]').forEach((button) => {
+                button.addEventListener('click', () => confirmAdminOrder(button));
+            });
+        }
+
+        async function confirmAdminOrder(button) {
+            const orderId = button.dataset.confirmOrder;
+            const panel = button.closest('[data-order-details-panel]');
+            const dateInput = panel && panel.querySelector('[data-admin-order-date]');
+            const order = orders.find((item) => item.id === orderId);
+            if (!order || !dateInput) {
+                showToast('Could not find this order or its selected date.', 'error');
+                return;
+            }
+            if (!dateInput.value) {
+                showToast('Select an order date before confirming.', 'error');
+                dateInput.focus();
+                return;
+            }
+
+            const wasConfirmed = getOrderStageState(order).confirmed;
+            const whatsappUrl = wasConfirmed ? '' : getOrderWhatsAppUrl(order);
+            if (whatsappUrl) window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+            order.orderDate = dateInput.value;
+            order.status = { ...getOrderStageState(order), confirmed: true };
+            syncCustomerOrderProgress();
+            persistLocalState();
+            renderAdminOrders();
+            renderDeliveryPartnerOrders();
+            renderCustomerOrders();
+            if (currentCustomerOrderId === orderId) renderCustomerOrderProgress(orderId);
+            await pushToFirebase(true);
+            showToast(
+                whatsappUrl
+                    ? 'Order confirmed. WhatsApp message is ready; press Send in WhatsApp.'
+                    : wasConfirmed
+                    ? 'Order date saved.'
+                    : 'Order confirmed. Customer phone is unavailable for WhatsApp.',
+                whatsappUrl || wasConfirmed ? 'success' : 'info'
+            );
         }
 
         async function deleteOrderFromAdmin(orderId) {
@@ -3458,18 +3578,20 @@
         function renderDeliveryPartnerOrders() {
             if (!isDeliveryPartnerLoggedIn) return;
             const container = document.getElementById('delivery-partner-orders-list');
-            if (!orders.length) {
-                container.innerHTML = '<p class="text-sm text-neutral-500 text-center py-10">No orders are available.</p>';
+            const confirmedOrders = orders.filter((order) => getOrderStageState(order).confirmed);
+            if (!confirmedOrders.length) {
+                container.innerHTML = '<p class="text-sm text-neutral-500 text-center py-10">No confirmed orders are available.</p>';
                 return;
             }
 
-            container.innerHTML = orders.map((order) => {
+            container.innerHTML = confirmedOrders.map((order) => {
                 const status = getOrderStageState(order);
                 return `
                     <article data-order-card class="border border-gray-200 p-4 space-y-4">
                         <div>
                             <h4 class="text-xs font-extrabold uppercase text-neutral-900">${escapeHtml(order.id)} · ${escapeHtml(order.method)}</h4>
                             <p class="text-xs text-neutral-600 mt-1">${escapeHtml(order.items)}</p>
+                            ${order.orderDate ? `<p class="text-[10px] text-neutral-500 mt-1">Order date: ${formatExpectedDeliveryDate(order.orderDate)}</p>` : ''}
                             ${order.customer ? `<div class="text-xs text-neutral-700 mt-2"><strong>${escapeHtml(order.customer.name)}</strong> · ${escapeHtml(order.customer.phone)}<br>${escapeHtml([order.customer.address, order.customer.city, order.customer.state, order.customer.postalCode].filter(Boolean).join(', '))}</div>` : ''}
                             <p class="text-[10px] text-neutral-400 mt-1">${escapeHtml(order.date)} · Total ${formatRs(order.totalAmount || order.amount)}${order.totalAmount > order.amount ? ` · Paid ${formatRs(order.amount)}` : ''}</p>
                         </div>
