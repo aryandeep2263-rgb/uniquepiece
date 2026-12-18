@@ -1077,7 +1077,8 @@
             DELIVERY_PARTNER_SESSION: 'firvt_delivery_partner_session_v1'
         };
 
-        const DEFAULT_FIREBASE_DB_URL = 'https://collections-c4559-default-rtdb.firebaseio.com';
+        const DEFAULT_FIREBASE_DB_URL = 'https://unique-piece-4ab87-default-rtdb.firebaseio.com';
+        const LEGACY_DEFAULT_FIREBASE_DB_URL = 'https://collections-c4559-default-rtdb.firebaseio.com';
         const BOOTSTRAP_SALT = 'firvt_street_vault_91';
         const LEGACY_BOOTSTRAP_DIGEST = '8e72914084c45290588d7a1ba45b511fb4b84a45032aa07bf85c9145a4f9b76a';
         const BOOTSTRAP_DIGEST = '1f9daa327aa217078cbedfe296fea0521a63ba930a522f75606de97c0dd9a693';
@@ -1322,6 +1323,10 @@
             try {
                 const savedFirebaseUrl = localStorage.getItem(KEYS.FIREBASE_URL);
                 firebaseDbUrl = (savedFirebaseUrl === null ? DEFAULT_FIREBASE_DB_URL : savedFirebaseUrl).trim();
+                if (firebaseDbUrl.replace(/\/+$/, '') === LEGACY_DEFAULT_FIREBASE_DB_URL) {
+                    firebaseDbUrl = DEFAULT_FIREBASE_DB_URL;
+                    localStorage.setItem(KEYS.FIREBASE_URL, firebaseDbUrl);
+                }
                 firebaseStorageBucket = (localStorage.getItem(KEYS.STORAGE_BUCKET) || '').trim();
             } catch (e) {
                 firebaseDbUrl = '';
