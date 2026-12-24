@@ -160,6 +160,16 @@
 
         .no-scrollbar::-webkit-scrollbar { display: none; }
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .banner-video {
+            pointer-events: none;
+        }
+        .banner-video::-webkit-media-controls,
+        .banner-video::-webkit-media-controls-enclosure,
+        .banner-video::-webkit-media-controls-panel,
+        .banner-video::-webkit-media-controls-overlay-play-button {
+            display: none !important;
+            -webkit-appearance: none;
+        }
 
         @keyframes fadeSlideUp {
             from { opacity: 0; transform: translateY(10px); }
@@ -405,7 +415,7 @@
          ========================================================= -->
     <section id="hero-banner-section" class="relative border-b border-gray-200 bg-[#f6f6f6] overflow-hidden">
         <img id="hero-banner-img" src="" alt="Featured Campaign" class="hidden absolute inset-0 w-full h-full object-cover">
-        <video id="hero-banner-video" class="hidden absolute inset-0 w-full h-full object-cover" muted autoplay loop playsinline preload="auto" aria-label="Featured campaign video"></video>
+        <video id="hero-banner-video" class="banner-video hidden absolute inset-0 w-full h-full object-cover" muted autoplay loop playsinline preload="auto" disablepictureinpicture controlslist="nodownload noplaybackrate noremoteplayback" aria-label="Featured campaign video"></video>
         <div id="hero-banner-tint" class="hidden absolute inset-0 bg-black/40"></div>
 
         <div id="hero-banner-content" class="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-8 py-8 sm:py-12 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -796,7 +806,7 @@
                             <span class="block text-xs font-bold uppercase tracking-wider text-neutral-800">Hero Banner Photos &amp; Videos (Up to 3)</span>
                             <div class="w-full h-44 bg-white border border-dashed border-gray-300 flex items-center justify-center overflow-hidden">
                                 <img id="admin-banner-preview" src="" alt="Banner Preview" class="hidden w-full h-full object-cover">
-                                <video id="admin-banner-video-preview" class="hidden w-full h-full object-cover" muted autoplay playsinline preload="auto"></video>
+                                <video id="admin-banner-video-preview" class="banner-video hidden w-full h-full object-cover" muted autoplay playsinline preload="auto" disablepictureinpicture controlslist="nodownload noplaybackrate noremoteplayback"></video>
                                 <span id="admin-banner-empty" class="text-xs text-neutral-400">Using Clean Studio Grey Backdrop</span>
                             </div>
                             <div id="admin-banner-media-list" class="grid grid-cols-1 gap-1.5"></div>
@@ -1746,11 +1756,23 @@
             video.loop = false;
             video.playsInline = true;
             video.controls = false;
+            video.removeAttribute('controls');
+            video.disablePictureInPicture = true;
+            video.setAttribute('disablepictureinpicture', '');
+            video.setAttribute('controlslist', 'nodownload noplaybackrate noremoteplayback');
             video.setAttribute('muted', '');
             video.setAttribute('autoplay', '');
             video.setAttribute('loop', '');
             video.setAttribute('playsinline', '');
             video.setAttribute('preload', 'auto');
+            if (!video.dataset.bannerAutoplayBound) {
+                video.dataset.bannerAutoplayBound = 'true';
+                ['loadeddata', 'canplay', 'canplaythrough'].forEach((eventName) => {
+                    video.addEventListener(eventName, () => {
+                        if (video.paused) startBannerVideoPlayback(video);
+                    });
+                });
+            }
         }
 
         function startBannerVideoPlayback(video, notifyOnFailure = false) {
